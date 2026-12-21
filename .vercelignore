@@ -1,0 +1,9 @@
+tmp/
+output/
+.env*
+.git/
+.github/
+.next/
+node_modules/
+*.tsbuildinfo
+next-env.d.ts

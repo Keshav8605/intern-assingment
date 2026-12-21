@@ -1,0 +1,50 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+:root {
+  color-scheme: light;
+}
+body {
+  font-feature-settings: "cv11", "ss01";
+}
+:focus-visible {
+  outline: 3px solid #818cf8;
+  outline-offset: 3px;
+}
+button,
+a {
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    box-shadow 0.15s;
+}
+.diagram {
+  background-color: #171838;
+  background-image:
+    radial-gradient(#ffffff19 1px, transparent 1px),
+    radial-gradient(ellipse at 34% 52%, #383377, transparent 69%);
+  background-size:
+    17px 17px,
+    100% 100%;
+}
+.route-line {
+  stroke-dasharray: 5 6;
+  animation: flow 8s linear infinite;
+}
+@keyframes flow {
+  to {
+    stroke-dashoffset: -110;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-line {
+    animation: none;
+  }
+}
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

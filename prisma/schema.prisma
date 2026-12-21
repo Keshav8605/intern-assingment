@@ -1,0 +1,224 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AllocationRole {
+  MANDATORY
+  POOL
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  INACTIVE
+  PAST_DUE
+}
+
+enum AllocationStatus {
+  ALLOCATED
+  PENDING_ALLOCATION
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum WebhookOutcome {
+  PROCESSED
+  FAILED_PAYMENT
+  REJECTED_DUPLICATE
+  REJECTED_INVALID_SIGNATURE
+  REJECTED_INVALID_PAYLOAD
+}
+
+model Service {
+  id                String            @id @default(cuid())
+  code              String            @unique
+  name              String
+  description       String
+  requiredProviders Int               @default(3) @map("required_providers")
+  rotationCursor    Int               @default(0) @map("rotation_cursor")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  providerServices ProviderService[]
+  leads            Lead[]
+  assignments      LeadAssignment[]
+
+  @@map("services")
+}
+
+model Provider {
+  id                 String             @id @default(cuid())
+  code               String             @unique
+  name               String
+  email              String             @unique
+  displayOrder       Int                @unique @map("display_order")
+  monthlyQuota       Int                @default(10) @map("monthly_quota")
+  usedQuota          Int                @default(0) @map("used_quota")
+  isActive           Boolean            @default(true) @map("is_active")
+  subscriptionStatus SubscriptionStatus @default(ACTIVE) @map("subscription_status")
+  quotaResetAt       DateTime           @default(now()) @map("quota_reset_at")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  providerServices ProviderService[]
+  assignments      LeadAssignment[]
+  notifications    NotificationLog[]
+  payments         Payment[]
+  paymentEvents    PaymentEvent[]
+
+  @@index([displayOrder])
+  @@map("providers")
+}
+
+model ProviderService {
+  id             String         @id @default(cuid())
+  providerId     String         @map("provider_id")
+  serviceId      String         @map("service_id")
+  allocationRole AllocationRole @map("allocation_role")
+  poolOrder      Int?           @map("pool_order")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  service  Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, serviceId])
+  @@index([serviceId, allocationRole, poolOrder])
+  @@map("provider_services")
+}
+
+model Lead {
+  id               String           @id @default(cuid())
+  customerName     String           @map("customer_name")
+  mobileNumber     String           @map("mobile_number")
+  city             String
+  serviceId        String           @map("service_id")
+  description      String
+  allocationStatus AllocationStatus @default(PENDING_ALLOCATION) @map("allocation_status")
+  pendingReason    String?          @map("pending_reason")
+  allocatedAt      DateTime?        @map("allocated_at")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  service       Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  assignments   LeadAssignment[]
+  notifications NotificationLog[]
+
+  @@unique([mobileNumber, serviceId])
+  @@index([serviceId, allocationStatus])
+  @@index([createdAt(sort: Desc)])
+  @@map("leads")
+}
+
+model LeadAssignment {
+  id         String         @id @default(cuid())
+  leadId     String         @map("lead_id")
+  providerId String         @map("provider_id")
+  serviceId  String         @map("service_id")
+  role       AllocationRole
+  assignedAt DateTime       @default(now()) @map("assigned_at")
+
+  lead         Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  provider     Provider         @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  service      Service          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  notification NotificationLog?
+
+  @@unique([leadId, providerId])
+  @@index([providerId, assignedAt(sort: Desc)])
+  @@index([providerId, serviceId])
+  @@map("lead_assignments")
+}
+
+model NotificationLog {
+  id            String             @id @default(cuid())
+  leadId        String             @map("lead_id")
+  providerId    String             @map("provider_id")
+  assignmentId  String             @unique @map("assignment_id")
+  channel       String             @default("EMAIL")
+  recipient     String
+  status        NotificationStatus @default(PENDING)
+  attempts      Int                @default(0)
+  lastError     String?            @map("last_error")
+  sentAt        DateTime?          @map("sent_at")
+  lastAttemptAt DateTime?          @map("last_attempt_at")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  lead       Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  provider   Provider       @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  assignment LeadAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@map("notification_logs")
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  providerId      String        @map("provider_id")
+  orderId         String        @unique @map("order_id")
+  amountInr       Int           @default(999) @map("amount_inr")
+  currency        String        @default("INR")
+  status          PaymentStatus @default(PENDING)
+  quotaResetCount Int           @default(0) @map("quota_reset_count")
+  paidAt          DateTime?     @map("paid_at")
+  failureReason   String?       @map("failure_reason")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  provider Provider       @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  events   PaymentEvent[]
+
+  @@index([providerId, createdAt(sort: Desc)])
+  @@map("payments")
+}
+
+model ProcessedWebhookEvent {
+  eventId     String   @id @map("event_id")
+  paymentId   String?  @map("payment_id")
+  eventType   String   @map("event_type")
+  processedAt DateTime @default(now()) @map("processed_at")
+
+  @@map("processed_webhook_events")
+}
+
+model PaymentEvent {
+  id             String         @id @default(cuid())
+  paymentId      String?        @map("payment_id")
+  providerId     String?        @map("provider_id")
+  eventId        String?        @map("event_id")
+  eventType      String         @map("event_type")
+  outcome        WebhookOutcome
+  signatureValid Boolean        @map("signature_valid")
+  payload        Json
+  message        String?
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  payment  Payment?  @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  provider Provider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([paymentId])
+  @@map("payment_events")
+}
+
+model SystemEvent {
+  id        Int      @id @default(autoincrement())
+  eventType String   @map("event_type")
+  summary   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("system_events")
+}
